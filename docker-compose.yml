@@ -47,6 +47,8 @@ services:
       DB_NAME: booking_wallet
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      JWT_SECRET: change-this-in-prod-to-a-long-random-secret
+      JWT_ACCESS_EXPIRES_IN: 15m
     depends_on:
       postgres:
         condition: service_healthy
