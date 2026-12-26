@@ -6,6 +6,7 @@ import {
     Post,
     Req,
     Res,
+    Get,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
@@ -14,6 +15,8 @@ import {
     type RegisterInput,
 } from './auth.service.js';
 import { Public } from './decorators/public.decorator.js';
+import { CurrentUser } from './decorators/current-user.decorator.js';
+import type { AccessTokenPayload } from './auth.service.js';
 
 const REFRESH_COOKIE_NAME = 'refresh_token';
 
@@ -116,5 +119,22 @@ export class AuthController {
         this.clearRefreshCookie(res);
 
         return { ok: true };
+    }
+
+    //إيه اللي هيحصل لما حد يطلب GET /auth/me؟
+    
+    //الطلب يوقف عند JwtAuthGuard ← يتأكد إن الـ Authorization: Bearer <token> سليم، ويحط الـ payload في request.user.
+
+    //يعدّي على RolesGuard ← يلاقي مفيش @Roles()، فيعدّي أي دور (owner, admin, member).
+
+    //يدخل getMe ← @CurrentUser() تجيب request.user وتحطها في user، والدالة ترجّعلك { id, tenantId, role }.
+    
+    @Get('me')
+    getMe(@CurrentUser() user: AccessTokenPayload) {
+        return {
+            id: user.sub,
+            tenantId: user.tenantId,
+            role: user.role,
+        };
     }
 };

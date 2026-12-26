@@ -8,6 +8,7 @@ import { HealthModule } from './health/health.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from './auth/guards/roles.guard.js';
 
 @Module({
   imports: [
@@ -31,10 +32,16 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
   ],
   controllers: [AppController],
   providers: [
-    AppService,
+  AppService,
+    // 1. الأول: يتحقق من التوكين ويحط request.user
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    // 2. التاني: يقرأ request.user ويقارن الـ role بـ @Roles(...)
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
   ],
 })
