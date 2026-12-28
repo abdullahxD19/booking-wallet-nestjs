@@ -6,9 +6,12 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import type { Pool } from 'pg';
+import { PG_POOL } from './../src/database/database.module.js'; // عدّل المسار لو مختلف
 
 // describe بتجمع مجموعة تيستات ليها علاقة ببعض تحت عنوان واحد
 describe('Auth & RBAC (e2e)', () => {
+    let dbPool: Pool;
     // متغير هنخزن فيه نسخة التطبيق اللي هتقوم وقت التيست
     let app: INestApplication<App>;
     
@@ -35,11 +38,19 @@ describe('Auth & RBAC (e2e)', () => {
         app.use(cookieParser());
         // 4. بنشغّل التطبيق
         await app.init();
+        // نجيب نفس instance بتاع PG_POOL اللي التطبيق بيستخدمه
+        dbPool = app.get<Pool>(PG_POOL);
     });
 
     // afterAll بتشتغل مرة واحدة بعد ما كل التيستات تخلص عشان نقفل التطبيق والداتابيز بنظافة
     afterAll(async () => {
-        await app.close();
+        // نمسح الـ tenant بتاع التيست بس، وبسبب ON DELETE CASCADE بيتمسح معاه الـ users والـ refresh_tokens
+        if (dbPool && tenantSlug) {
+            await dbPool.query('DELETE FROM tenants WHERE slug = $1', [tenantSlug]);
+        }
+        if (app) {
+            await app.close();
+        }
     });
 
     // أول تيست بسيط جداً: نتأكد إن /health شغالة كـ @Public وبترجع 200
@@ -118,5 +129,101 @@ describe('Auth & RBAC (e2e)', () => {
             : [setCookieHeader];
         const refreshCookie = cookies.find((c) => c?.startsWith('refresh_token='));
         ownerRefreshCookie = refreshCookie!.split(';')[0];
+    });
+
+    // 5. GET /auth/me من غير توكين ← لازم يرجّع 401
+    it('GET /auth/me should reject unauthenticated requests with 401', async () => {
+        await request(app.getHttpServer())
+            .get('/auth/me')
+            .expect(401);
+    });
+
+    // 6. GET /auth/me بتوكين سليم ← يرجّع 200 وبيانات اليوزر من التوكين
+    it('GET /auth/me should return current user payload with valid access token', async () => {
+        const res = await request(app.getHttpServer())
+            .get('/auth/me')
+            // بنبعت الـ Access Token في الهيدر Authorization بصيغة Bearer
+            .set('Authorization', `Bearer ${ownerAccessToken}`)
+            .expect(200);
+
+        expect(res.body.id).toBeDefined();
+        expect(res.body.tenantId).toBeDefined();
+        expect(res.body.role).toBe('owner');
+    });
+
+    // 7. POST /auth/refresh من غير cookie ← لازم يرجّع 401
+    it('POST /auth/refresh should reject missing refresh cookie with 401', async () => {
+        await request(app.getHttpServer())
+            .post('/auth/refresh')
+            .expect(401);
+    });
+
+    // 8. POST /auth/refresh بـ cookie سليمة ← يرجّع 200 و accessToken جديد و refresh_token جديد (Rotation)
+    it('POST /auth/refresh should rotate refresh token and return new accessToken', async () => {
+        // ownerRefreshCookie متغير شايل الـ Cookie اللي رجعت من register/login
+        const res = await request(app.getHttpServer())
+            .post('/auth/refresh')
+            .set('Cookie', ownerRefreshCookie)
+            .expect(200);
+
+        expect(res.body.accessToken).toBeDefined();
+
+        // نتأكد إن السيرفر بعت refresh_token جديد في Set-Cookie
+        const setCookieHeader = res.headers['set-cookie'];
+        expect(setCookieHeader).toBeDefined();
+        const cookies = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
+        const newRefreshCookie = cookies.find((c: string) => c.startsWith('refresh_token='));
+        expect(newRefreshCookie).toBeDefined();
+
+        // نخزن القديم عشان نجرب بيه الـ Reuse Detection في التيست الجاي، ونحدّث الحالي
+        const oldRefreshCookie = ownerRefreshCookie;
+        ownerRefreshCookie = newRefreshCookie!;
+        ownerAccessToken = res.body.accessToken;
+
+        // 9. إعادة استخدام التوكين القديم ← لازم يرجّع 401 (Reuse Detection)
+        await request(app.getHttpServer())
+            .post('/auth/refresh')
+            .set('Cookie', oldRefreshCookie)
+            .expect(401);
+    });
+
+    // 10. POST /auth/logout ← يمسح الجلسة والـ Cookie ويرجّع { ok: true }
+    it('POST /auth/logout should revoke session, clear cookie, and return 200', async () => {
+        // نعمل login سريع الأول عشان ناخد refresh cookie صالحة (لأن التيست اللي فات لغى السلسلة بتاعة reuse detection)
+        const loginRes = await request(app.getHttpServer())
+            .post('/auth/login')
+            .send({
+                tenantSlug,
+                email: ownerEmail,
+                password,
+            })
+            .expect(200);
+
+        const setCookieHeader = loginRes.headers['set-cookie'];
+        const cookies = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
+        const cookieToLogout = cookies.find((c: string) => c.startsWith('refresh_token='))!;
+
+        // ننفّذ logout بالـ Cookie دي
+        const logoutRes = await request(app.getHttpServer())
+            .post('/auth/logout')
+            .set('Cookie', cookieToLogout)
+            .expect(200);
+
+        expect(logoutRes.body).toEqual({ ok: true });
+
+        // نتأكد إن الـ Cookie اتمسحت في الهيدر (قيمتها فاضية أو منتهية الصلاحية)
+        const clearedCookies = Array.isArray(logoutRes.headers['set-cookie'])
+            ? logoutRes.headers['set-cookie']
+            : [logoutRes.headers['set-cookie']];
+        const clearedRefreshCookie = clearedCookies.find((c: string) =>
+            c.startsWith('refresh_token='),
+        );
+        expect(clearedRefreshCookie).toBeDefined();
+
+        // نتأكد إن التوكين اللي اتعمله logout مبقاش شغال مع /auth/refresh
+        await request(app.getHttpServer())
+            .post('/auth/refresh')
+            .set('Cookie', cookieToLogout)
+            .expect(401);
     });
 });
