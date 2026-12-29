@@ -8,6 +8,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import type { Pool } from 'pg';
 import { PG_POOL } from './../src/database/database.module.js'; // عدّل المسار لو مختلف
+import { ValidationPipe } from '@nestjs/common';
 
 // describe بتجمع مجموعة تيستات ليها علاقة ببعض تحت عنوان واحد
 describe('Auth & RBAC (e2e)', () => {
@@ -36,6 +37,16 @@ describe('Auth & RBAC (e2e)', () => {
         app = moduleFixture.createNestApplication();
         // 3. بنفعّل cookie-parser (نفس اللي عاملينه في main.ts)
         app.use(cookieParser());
+        app.useGlobalPipes(
+            new ValidationPipe({
+                // بيمسح أي حقول زيادة اليوزر يبعتها مش متعرفة في الـ DTO
+                whitelist: true,
+                // بيرجع 400 Bad Request لو اليوزر بعت حقل مش مسموح بيه أصلاً
+                forbidNonWhitelisted: true,
+                // بيحوّل الـ plain JSON object لـ instance من الـ DTO class أوتوماتيك
+                transform: true,
+            }),
+);
         // 4. بنشغّل التطبيق
         await app.init();
         // نجيب نفس instance بتاع PG_POOL اللي التطبيق بيستخدمه

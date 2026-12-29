@@ -11,9 +11,9 @@ import {
 import type { Request, Response } from 'express';
 import {
     AuthService,
-    type LoginInput,
-    type RegisterInput,
 } from './auth.service.js';
+import { LoginDto } from './dto/login.dto.js';
+import { RegisterDto } from './dto/register.dto.js';
 import { Public } from './decorators/public.decorator.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import type { AccessTokenPayload } from './auth.service.js';
@@ -46,7 +46,7 @@ export class AuthController {
     @Public()
     @Post('register')
     async register(
-        @Body() body: RegisterInput,
+        @Body() body: RegisterDto,
         @Res({ passthrough: true }) res: Response,
     ) {
         const result = await this.authService.register(body);
@@ -62,7 +62,7 @@ export class AuthController {
     @Post('login')
     @HttpCode(HttpStatus.OK)
     async login(
-        @Body() body: LoginInput,
+        @Body() body: LoginDto,
         @Res({ passthrough: true }) res: Response,
     ) {
         const result = await this.authService.login(body);

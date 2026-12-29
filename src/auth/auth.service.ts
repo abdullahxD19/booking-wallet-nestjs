@@ -4,18 +4,13 @@ import { JwtService } from "@nestjs/jwt";
 import type { Pool } from "pg";
 import * as argon2 from 'argon2';
 import { createHash, randomBytes, randomUUID } from "crypto";
+import { LoginDto } from './dto/login.dto.js';
+import { RegisterDto } from './dto/register.dto.js';
 
 export interface AccessTokenPayload {
     sub: string;
     tenantId: string;
     role: 'member' | 'admin' | 'owner';
-}
-
-export interface RegisterInput {
-    tenantName: string;
-    tenantSlug: string;
-    email: string;
-    password: string;
 }
 
 export interface AuthResult {
@@ -29,12 +24,6 @@ export interface AuthResult {
     accessToken: string;
     refreshToken: string;
     refreshTokenExpiresAt: Date;
-}
-
-export interface LoginInput {
-    tenantSlug: string;
-    email: string;
-    password: string;
 }
 
 @Injectable()
@@ -56,7 +45,7 @@ export class AuthService {
         return this.jwtService.signAsync(payload);
     }
 
-    async register(input: RegisterInput): Promise<AuthResult>{
+    async register(input: RegisterDto): Promise<AuthResult>{
         const client = await this.pool.connect();
         try{
             await client.query("BEGIN");
@@ -133,7 +122,7 @@ export class AuthService {
         }
     }
 
-    async login(input: LoginInput): Promise<AuthResult> {
+    async login(input: LoginDto): Promise<AuthResult> {
         const userResult = await this.pool.query<{
             id: string;
             email: string;
