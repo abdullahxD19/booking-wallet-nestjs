@@ -10,6 +10,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './auth/guards/roles.guard.js';
 import { ServicesModule } from './services/services.module.js';
+import { BookingsModule } from './bookings/bookings.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { ServicesModule } from './services/services.module.js';
     HealthModule,
     AuthModule,
     ServicesModule,
+    BookingsModule,
   ],
   controllers: [AppController],
   providers: [

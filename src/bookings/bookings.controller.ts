@@ -21,7 +21,7 @@ export class BookingsController {
     create(@Req() req: any, @Body() dto: CreateBookingDto) {
         return this.bookingsService.create(
             req.user.tenantId,
-            req.user.id,
+            req.user.sub,
             dto,
         );
     }
